@@ -286,8 +286,15 @@ function loadSettings() {
   const defaults = { syncUrl: DEFAULT_SYNC_URL, autoSync: true };
   const raw = localStorage.getItem(LS_SETTINGS);
   if (!raw) return defaults;
-  try { return { ...defaults, ...JSON.parse(raw) }; }
-  catch { return defaults; }
+  try {
+    const merged = { ...defaults, ...JSON.parse(raw) };
+    // Recovery: a device that loaded an early build (before the endpoint was
+    // baked in) may have saved an empty syncUrl, which would silently strand
+    // every submission in the local queue. Fall back to the built-in default
+    // so that backlog can flush.
+    if (!merged.syncUrl) merged.syncUrl = DEFAULT_SYNC_URL;
+    return merged;
+  } catch { return defaults; }
 }
 
 /* =========================================================================
@@ -1826,6 +1833,14 @@ function boot() {
   window.addEventListener("offline", updateNetStatus);
 
   fetchMaxNudi();
+
+  // Recovery: if this device has a backlog of queued submissions and we're
+  // online, push them as soon as the app opens (not just on the next 'online'
+  // event or submit). This drains stranded queues automatically.
+  if (state.settings.autoSync && state.queue.length > 0 && navigator.onLine) {
+    flushQueue().then(updateQueuePill).catch(() => {});
+  }
+
   go(state.draft ? "slugs" : "setup");
 
   if ("serviceWorker" in navigator) {
