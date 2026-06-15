@@ -244,6 +244,7 @@
         <p class="muted small" id="queue-sync-hint"></p>
         <div class="modal-actions">
           <button class="ghost" data-action="close">Close</button>
+          <button class="ghost" id="queue-backup-btn" title="Save all pending submissions to a file">Download backup</button>
           <button class="primary" data-action="retry" id="queue-retry-btn">Retry now</button>
         </div>
       </div>
@@ -272,8 +273,8 @@
   </template>
 
   <!-- Species list (auto-extracted from the Koh Tao guidebook) loads first -->
-  <script src="species-data.js?v=slug-v9" defer></script>
+  <script src="species-data.js?v=slug-v10" defer></script>
   <!-- Version query forces a fresh app.js fetch when CACHE_VERSION bumps. -->
-  <script src="app.js?v=slug-v9" defer></script>
+  <script src="app.js?v=slug-v10" defer></script>
 </body>
 </html>

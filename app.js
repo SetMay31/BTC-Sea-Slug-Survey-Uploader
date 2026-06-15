@@ -1670,6 +1670,8 @@ function openQueueModal() {
   render();
 
   node.querySelector('[data-action="close"]').addEventListener("click", () => closeModal(node));
+  const backupBtn = node.querySelector("#queue-backup-btn");
+  if (backupBtn) backupBtn.addEventListener("click", downloadQueueBackup);
   retryBtn.addEventListener("click", async () => {
     retryBtn.disabled = true;
     retryBtn.textContent = "Retrying…";
@@ -1716,6 +1718,17 @@ function closeModal(node) {
 /* =========================================================================
  *  EXPORTS — JSON / CSV / TSV
  * ========================================================================= */
+
+// Recovery backup: dump the entire pending sync queue (all locally-held,
+// not-yet-uploaded submissions) to a JSON file. Used to rescue a stranded
+// backlog from a device — the file can be replayed to the endpoint.
+function downloadQueueBackup() {
+  if (!state.queue.length) { toast("Nothing pending to back up."); return; }
+  const blob = new Blob([JSON.stringify(state.queue, null, 2)], { type: "application/json" });
+  const slugCount = state.queue.reduce((n, it) => n + ((it.payload && it.payload.rows) || []).length, 0);
+  downloadBlob(blob, `sea-slug-pending-backup-${stampForFilename()}.json`);
+  toast(`Backed up ${state.queue.length} survey${state.queue.length === 1 ? "" : "s"} (${slugCount} rows).`);
+}
 
 function exportJSON() {
   if (!state.draft && state.queue.length === 0) return;
