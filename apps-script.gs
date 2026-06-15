@@ -2,28 +2,20 @@
  * Sea Slug SCUBA Survey — Google Sheets sync endpoint.
  *
  * This script is BOUND to the existing master Sea Slug spreadsheet. It appends
- * one row per slug to the single data tab, matching the sheet's existing
- * row-1 headers, and assigns each slug a unique "Nudi no." server-side
- * (current max + 1) so concurrent surveyors never collide.
+ * one row per slug to the single data tab, matching the sheet's column headers,
+ * and assigns each slug a unique "Nudi no." server-side (current max + 1) so
+ * concurrent surveyors never collide.
+ *
+ * It auto-detects the header row by scanning the top few rows for the
+ * "Nudi no." column, so it keeps working whether the headers are on row 1 or
+ * pushed down (e.g. under a merged "Survey Metadata / Slug Observation" band).
  *
  * SETUP
  *  1. Open the master Sea Slug Google Sheet.
  *  2. Extensions → Apps Script. Replace the default code with this whole file.
  *  3. If your data tab is NOT the first sheet, set TAB_NAME below to its exact
  *     name. Leave it as "" to use the first sheet in the workbook.
- *  4. Deploy → New deployment → Type: Web app
- *       - Description: Sea Slug Survey sync
- *       - Execute as: Me
- *       - Who has access: Anyone
- *     Copy the deployment URL (ends in /exec). Paste it into the app's
- *     Settings (⚙) — or bake it into DEFAULT_SYNC_URL in app.js.
- *
- * Payload shape (POST, JSON body as text/plain):
- *   {
- *     secret: "...",
- *     headers: [ ...exact sheet column headers in order... ],
- *     rows: [ { "<header>": value, ... , "Nudi no.": "" }, ... ]
- *   }
+ *  4. Deploy → Manage deployments → edit → New version → Deploy (keeps URL).
  *
  * GET returns { ok: true, maxNudi: <number> } so the app can show provisional
  * Nudi numbers before submitting.
@@ -32,12 +24,14 @@
 // Leave "" to target the first sheet in the workbook; otherwise the exact tab name.
 const TAB_NAME = "";
 
-// The column that holds the unique, auto-incrementing slug number.
+// The column that holds the unique, auto-incrementing slug number. Also used
+// as the anchor to locate the header row.
 const NUDI_HEADER = "Nudi no.";
 
-// Shared secret token — must match SYNC_SECRET in app.js. Rotate by
-// regenerating, updating both files, redeploying and bumping sw.js
-// CACHE_VERSION.
+// How many top rows to scan when locating the header row (handles band rows).
+const HEADER_SCAN_ROWS = 8;
+
+// Shared secret token — must match SYNC_SECRET in app.js.
 const SYNC_SECRET = "5b9d2e7a-1c84-4f60-9a3e-7d2f6b0c8e91-slug1";
 
 function doPost(e) {
@@ -61,20 +55,21 @@ function doPost(e) {
     const sheet = getTargetSheet();
     if (!sheet) return jsonResponse({ ok: false, error: "Data tab not found" });
 
-    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
-      .map(function (h) { return String(h).trim(); });
-    const nudiCol = headers.indexOf(NUDI_HEADER); // 0-based; -1 if absent
+    const hdr = findHeaderRow(sheet);
+    if (!hdr) return jsonResponse({ ok: false, error: "Header row with 'Nudi no.' not found" });
+    const headers = hdr.headers;
+    const nudiCol = headers.indexOf(NUDI_HEADER); // always >= 0 here
 
-    var nextNudi = nudiCol >= 0 ? currentMaxNudi(sheet, nudiCol) + 1 : null;
+    var nextNudi = currentMaxNudi(sheet, nudiCol, hdr.rowIndex) + 1;
 
     var newRows = body.rows.map(function (rowObj) {
       return headers.map(function (h) {
-        if (h === NUDI_HEADER && nudiCol >= 0) {
-          // Only auto-assign a Nudi no. when the app left it blank (a real
-          // slug row). "No slugs spotted" rows send "NA" and keep it.
+        if (h === NUDI_HEADER) {
+          // Only auto-assign when the app left it blank (a real slug row).
+          // "No slugs spotted" rows send "NA" and keep it.
           var incoming = rowObj[h];
           if (incoming === "" || incoming === undefined || incoming === null) {
-            return nextNudi++; // assign + advance
+            return nextNudi++;
           }
           return incoming;
         }
@@ -83,15 +78,11 @@ function doPost(e) {
       });
     });
 
-    // Bulk append in one write for speed.
+    // Append after the last used row.
     var startRow = sheet.getLastRow() + 1;
     sheet.getRange(startRow, 1, newRows.length, headers.length).setValues(newRows);
 
-    return jsonResponse({
-      ok: true,
-      written: newRows.length,
-      maxNudi: nudiCol >= 0 ? (nextNudi - 1) : null,
-    });
+    return jsonResponse({ ok: true, written: newRows.length, maxNudi: nextNudi - 1 });
   } catch (err) {
     return jsonResponse({ ok: false, error: err && err.message ? err.message : String(err) });
   } finally {
@@ -103,11 +94,10 @@ function doGet() {
   try {
     const sheet = getTargetSheet();
     if (!sheet) return jsonResponse({ ok: true, maxNudi: null });
-    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
-      .map(function (h) { return String(h).trim(); });
-    const nudiCol = headers.indexOf(NUDI_HEADER);
-    const maxNudi = nudiCol >= 0 ? currentMaxNudi(sheet, nudiCol) : null;
-    return jsonResponse({ ok: true, service: "Sea Slug Survey sync", maxNudi: maxNudi });
+    const hdr = findHeaderRow(sheet);
+    if (!hdr) return jsonResponse({ ok: true, maxNudi: null });
+    const nudiCol = hdr.headers.indexOf(NUDI_HEADER);
+    return jsonResponse({ ok: true, service: "Sea Slug Survey sync", maxNudi: currentMaxNudi(sheet, nudiCol, hdr.rowIndex) });
   } catch (err) {
     return jsonResponse({ ok: false, error: err && err.message ? err.message : String(err) });
   }
@@ -122,14 +112,33 @@ function getTargetSheet() {
 }
 
 /**
- * Scan the Nudi-no. column (0-based index nudiCol) and return the largest
- * numeric value found, or 0 if the column is empty. Robust to blank cells and
- * stray text — only finite numbers count.
+ * Locate the header row by scanning the top HEADER_SCAN_ROWS rows for the one
+ * containing NUDI_HEADER. Returns { rowIndex (1-based), headers: [trimmed] }
+ * or null if not found. This makes the script robust to a merged band row
+ * (e.g. "Survey Metadata / Slug Observation") sitting above the real headers.
  */
-function currentMaxNudi(sheet, nudiCol) {
+function findHeaderRow(sheet) {
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return 0;
-  const values = sheet.getRange(2, nudiCol + 1, lastRow - 1, 1).getValues();
+  if (lastRow < 1) return null;
+  const scan = Math.min(HEADER_SCAN_ROWS, lastRow);
+  const width = sheet.getLastColumn();
+  const top = sheet.getRange(1, 1, scan, width).getValues();
+  for (var r = 0; r < scan; r++) {
+    var rowVals = top[r].map(function (h) { return String(h).trim(); });
+    if (rowVals.indexOf(NUDI_HEADER) >= 0) return { rowIndex: r + 1, headers: rowVals };
+  }
+  return null;
+}
+
+/**
+ * Largest numeric value in the Nudi-no. column (0-based nudiCol), scanning the
+ * data rows below the header row. Returns 0 if empty. Robust to blanks / "NA".
+ */
+function currentMaxNudi(sheet, nudiCol, headerRowIndex) {
+  const lastRow = sheet.getLastRow();
+  const firstData = headerRowIndex + 1;
+  if (lastRow < firstData) return 0;
+  const values = sheet.getRange(firstData, nudiCol + 1, lastRow - firstData + 1, 1).getValues();
   var max = 0;
   for (var i = 0; i < values.length; i++) {
     var n = Number(values[i][0]);
