@@ -1547,10 +1547,15 @@ async function flushQueue() {
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json().catch(() => ({}));
-    if (data && data.ok === false) throw new Error(data.error || "Apps Script error");
+    // Only clear a queued item when the server EXPLICITLY confirms ok:true.
+    // A non-JSON 200 (e.g. a Google auth/redirect HTML page) or ok:false must
+    // NOT drop the item — otherwise a submission is lost without being written.
+    const data = await res.json().catch(() => null);
+    if (!data || data.ok !== true) {
+      throw new Error((data && data.error) || "Server did not confirm the write — kept queued");
+    }
     // Refresh our provisional max from the server's response if present.
-    if (data && typeof data.maxNudi === "number") state.maxNudi = data.maxNudi;
+    if (typeof data.maxNudi === "number") state.maxNudi = data.maxNudi;
     state.queue.shift();
     saveQueue();
     updateQueuePill();

@@ -103,11 +103,18 @@ function doGet() {
   }
 }
 
-/** Return the configured data sheet, or the first sheet if TAB_NAME is "". */
+/**
+ * Return the target data sheet. If TAB_NAME is set, use it. Otherwise find the
+ * tab whose top rows contain the "Nudi no." header — robust to extra summary /
+ * pivot tabs added anywhere in the workbook (tab order no longer matters).
+ */
 function getTargetSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (TAB_NAME) return ss.getSheetByName(TAB_NAME);
   const sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    if (findHeaderRow(sheets[i])) return sheets[i];
+  }
   return sheets.length ? sheets[0] : null;
 }
 
