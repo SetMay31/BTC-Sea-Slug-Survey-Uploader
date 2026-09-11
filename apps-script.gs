@@ -78,8 +78,14 @@ function doPost(e) {
       });
     });
 
-    // Append after the last used row.
-    var startRow = sheet.getLastRow() + 1;
+    // Write at the first empty DATA row — i.e. after the last row that has an
+    // actual survey in it. We anchor on the "Surveyor" column rather than
+    // sheet.getLastRow(), because a checkbox applied down a whole column (e.g.
+    // "Photo Uploaded?") fills every cell with FALSE and would otherwise push
+    // getLastRow() far below the real data, leaving a gap.
+    var anchorCol = headers.indexOf("Surveyor");
+    if (anchorCol < 0) anchorCol = nudiCol;
+    var startRow = lastDataRow(sheet, hdr.rowIndex, anchorCol + 1) + 1;
     sheet.getRange(startRow, 1, newRows.length, headers.length).setValues(newRows);
 
     return jsonResponse({ ok: true, written: newRows.length, maxNudi: nextNudi - 1 });
@@ -141,6 +147,24 @@ function findHeaderRow(sheet) {
  * Largest numeric value in the Nudi-no. column (0-based nudiCol), scanning the
  * data rows below the header row. Returns 0 if empty. Robust to blanks / "NA".
  */
+/**
+ * Last row (1-based) that has a value in the anchor column (anchorCol1, 1-based),
+ * scanning below the header row. Returns the header row index if there's no
+ * data yet. Used to find the true bottom of the survey data, ignoring cells
+ * (like whole-column checkboxes) that inflate sheet.getLastRow().
+ */
+function lastDataRow(sheet, headerRowIndex, anchorCol1) {
+  const lastRow = sheet.getLastRow();
+  const firstData = headerRowIndex + 1;
+  if (lastRow < firstData) return headerRowIndex;
+  const vals = sheet.getRange(firstData, anchorCol1, lastRow - firstData + 1, 1).getValues();
+  var last = headerRowIndex;
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]).trim() !== "") last = firstData + i;
+  }
+  return last;
+}
+
 function currentMaxNudi(sheet, nudiCol, headerRowIndex) {
   const lastRow = sheet.getLastRow();
   const firstData = headerRowIndex + 1;
