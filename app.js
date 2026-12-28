@@ -159,7 +159,16 @@ const LS_CUSTOM_SITES = "slug:customDiveSites";
 // Slug Sheet. PASTE THE /exec URL HERE after deploying apps-script.gs (or set
 // it per-device in Settings ⚙). Leaving it blank just means sync is off until
 // a URL is provided — exports still work.
-const DEFAULT_SYNC_URL = "https://script.google.com/macros/s/AKfycbzHSJMLksCJK5Be8wvDJ8KNmm-ubIdeAuAy1S-jqF2CyODz-UGFY5-YNTACdsdX9pds0A/exec";
+const DEFAULT_SYNC_URL = "https://script.google.com/macros/s/AKfycbwQccVOtMmNI0Sf1fTWRxy2yqYLXUJcMogX8qxmxJkjD6Y4JsnMVQ7R_bt0YuLgKwGJfA/exec";
+
+// Retired endpoints. Any device whose saved sync URL is one of these is moved
+// to DEFAULT_SYNC_URL on load, so a deployment we've migrated off (e.g. one
+// owned by someone who left the team) can't keep receiving submissions.
+// When you retire a URL, add it here.
+const RETIRED_SYNC_URLS = [
+  // Old sheet, deployment owned by a departed team member (retired 2026-12-28):
+  "https://script.google.com/macros/s/AKfycbzHSJMLksCJK5Be8wvDJ8KNmm-ubIdeAuAy1S-jqF2CyODz-UGFY5-YNTACdsdX9pds0A/exec",
+];
 
 // Shared secret token sent in every submission payload. Must match the
 // SYNC_SECRET constant in apps-script.gs. Rotate by regenerating, updating
@@ -291,8 +300,11 @@ function loadSettings() {
     // Recovery: a device that loaded an early build (before the endpoint was
     // baked in) may have saved an empty syncUrl, which would silently strand
     // every submission in the local queue. Fall back to the built-in default
-    // so that backlog can flush.
-    if (!merged.syncUrl) merged.syncUrl = DEFAULT_SYNC_URL;
+    // so that backlog can flush. Also migrate any retired endpoint to the
+    // current default so a device can't keep posting to a decommissioned sheet.
+    if (!merged.syncUrl || RETIRED_SYNC_URLS.includes(merged.syncUrl)) {
+      merged.syncUrl = DEFAULT_SYNC_URL;
+    }
     return merged;
   } catch { return defaults; }
 }
@@ -1830,7 +1842,15 @@ function toast(msg) {
 
 function boot() {
   state.queue = loadQueue();
+  // Capture the raw stored sync URL before loadSettings() migrates it, so we
+  // can persist a migration (empty/retired -> current default) back to storage.
+  let rawSyncUrl = "";
+  try { rawSyncUrl = (JSON.parse(localStorage.getItem(LS_SETTINGS) || "{}").syncUrl) || ""; } catch (_) {}
   state.settings = loadSettings();
+  if (state.settings.syncUrl !== rawSyncUrl &&
+      (rawSyncUrl === "" || RETIRED_SYNC_URLS.includes(rawSyncUrl))) {
+    saveSettings(); // lock in the migrated endpoint on this device
+  }
   state.draft = loadDraft();
   updateQueuePill();
   updateNetStatus();
