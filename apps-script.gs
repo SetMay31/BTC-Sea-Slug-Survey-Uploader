@@ -21,6 +21,11 @@
  * Nudi numbers before submitting.
  */
 
+// The target spreadsheet (the live data-entry workbook). Set to a spreadsheet
+// ID to write there explicitly; leave "" to use the spreadsheet this script is
+// bound to. Changing the data-entry sheet = paste a new ID here and redeploy.
+const SPREADSHEET_ID = "1v6CYayrqErpcD8hc_9u5VZJCuXNkQC1kQlWIWSU80hg";
+
 // Leave "" to target the first sheet in the workbook; otherwise the exact tab name.
 const TAB_NAME = "";
 
@@ -115,7 +120,9 @@ function doGet() {
  * pivot tabs added anywhere in the workbook (tab order no longer matters).
  */
 function getTargetSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SPREADSHEET_ID
+    ? SpreadsheetApp.openById(SPREADSHEET_ID)
+    : SpreadsheetApp.getActiveSpreadsheet();
   if (TAB_NAME) return ss.getSheetByName(TAB_NAME);
   const sheets = ss.getSheets();
   for (var i = 0; i < sheets.length; i++) {
