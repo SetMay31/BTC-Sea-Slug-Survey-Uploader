@@ -21,10 +21,11 @@
  * Nudi numbers before submitting.
  */
 
-// The target spreadsheet (the live data-entry workbook). Set to a spreadsheet
-// ID to write there explicitly; leave "" to use the spreadsheet this script is
-// bound to. Changing the data-entry sheet = paste a new ID here and redeploy.
-const SPREADSHEET_ID = "1v6CYayrqErpcD8hc_9u5VZJCuXNkQC1kQlWIWSU80hg";
+// The target spreadsheet. Leave "" to write to the spreadsheet this script is
+// BOUND to (the recommended setup: create this script from inside the live
+// data-entry sheet via Extensions → Apps Script, owned by a current team
+// member). Set an ID only to write to a different workbook than the host.
+const SPREADSHEET_ID = "";
 
 // Leave "" to target the first sheet in the workbook; otherwise the exact tab name.
 const TAB_NAME = "";
